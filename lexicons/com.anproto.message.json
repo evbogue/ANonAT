@@ -1,0 +1,37 @@
+{
+  "lexicon": 1,
+  "id": "com.anproto.message.v1",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "ANProto message stored on a PDS; rkey = base64url(anhash).",
+      "key": "anhash-b64url",
+      "record": {
+        "type": "object",
+        "required": ["anmsg", "anhash"],
+        "properties": {
+          "anmsg": {
+            "type": "string",
+            "description": "Full ANProto message/signature string.",
+            "maxLength": 20000
+          },
+          "anhash": {
+            "type": "string",
+            "description": "ANProto hash (base64). rkey uses base64url (+->-, /->_, trim =).",
+            "maxLength": 256
+          },
+          "anblob": {
+            "type": "string",
+            "description": "Optional attached blob payload, base64-encoded (inline).",
+            "maxLength": 9000000
+          },
+          "blobhash": {
+            "type": "string",
+            "description": "Hash of the attached blob (base64).",
+            "maxLength": 256
+          }
+        }
+      }
+    }
+  }
+}
