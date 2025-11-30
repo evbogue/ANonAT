@@ -287,6 +287,9 @@ function renderHome({
           .pill { background: #f0f0f2; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 0.85rem; }
           .logout { margin-left: 8px; }
           .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+          .feed-body { margin-top: 6px; line-height: 1.5; }
+          .feed-body pre { background: #f5f5f7; padding: 8px; border-radius: 8px; overflow-x: auto; }
+          .feed-body blockquote { border-left: 3px solid var(--border); margin: 8px 0; padding-left: 10px; color: var(--muted); }
         </style>
       </head>
       <body>
@@ -322,19 +325,12 @@ function renderHome({
         </header>
         <main>
           <section class="card composer">
-            <div class="row" style="justify-content: space-between; align-items: flex-start;">
-              <div>
-                <h2 style="margin:0 0 6px 0;">Compose ANProto</h2>
-                <p class="muted" style="margin:0;">Sign locally with APDS, then save to your PDS.</p>
-              </div>
-              <div id="pubkey-display" class="muted" style="font-size:0.9rem; text-align:right;">Loading key...</div>
-            </div>
             <form id="composer-form">
-              <textarea id="composer-text" name="anmsg" placeholder="Write or paste your ANProto content..."></textarea>
+              <textarea id="composer-text" name="anmsg" placeholder="What are you doing in this world?"></textarea>
               <div class="actions">
-                <label class="muted">Attach blob (optional): <input type="file" id="composer-blob" /></label>
                 <button class="btn" type="submit">${loggedIn ? 'Sign & Publish' : 'Sign (login to publish)'}</button>
                 <button class="btn secondary" type="button" id="regen-key">New keypair</button>
+                <div id="pubkey-display" class="muted" style="font-size:0.9rem;">Loading key...</div>
               </div>
               <div class="status" id="composer-status"></div>
             </form>
@@ -342,7 +338,7 @@ function renderHome({
 
           <section class="card feed">
             <div class="feed-head">
-              <h3 style="margin:0;">Your ANProto feed</h3>
+              <h3 style="margin:0;">Feed</h3>
               <span class="pill">Local APDS</span>
             </div>
             <div id="feed-list" class="feed-list">
@@ -353,11 +349,11 @@ function renderHome({
 
         <script type="module">
           import { apds } from '/apds/apds.js'
+          import { marked } from '/apds/lib/marked.esm.js'
 
           (async () => {
             const form = document.getElementById('composer-form')
             const statusEl = document.getElementById('composer-status')
-            const fileInput = document.getElementById('composer-blob')
             const textArea = document.getElementById('composer-text')
             const pubkeyEl = document.getElementById('pubkey-display')
             const regenBtn = document.getElementById('regen-key')
@@ -367,18 +363,6 @@ function renderHome({
               if (!statusEl) return
               statusEl.textContent = text
               statusEl.style.color = isError ? 'crimson' : 'inherit'
-            }
-
-            const fileToBase64 = async (file) => {
-              const buf = await file.arrayBuffer()
-              let binary = ''
-              const bytes = new Uint8Array(buf)
-              const chunk = 0x8000
-              for (let i = 0; i < bytes.length; i += chunk) {
-                const slice = bytes.subarray(i, i + chunk)
-                binary += String.fromCharCode.apply(null, Array.from(slice))
-              }
-              return btoa(binary)
             }
 
             const ensureKeypair = async () => {
@@ -394,7 +378,7 @@ function renderHome({
             const renderPubkey = async () => {
               if (!pubkeyEl) return
               const pub = await apds.pubkey()
-              pubkeyEl.textContent = pub ? 'ANProto pubkey: ' + pub : 'No keypair'
+              pubkeyEl.textContent = pub ? pub : 'No keypair'
             }
 
             await apds.start('anproto-ui')
@@ -418,8 +402,6 @@ function renderHome({
               }
 
               let payload = {}
-              let derivedBlob
-              let derivedBlobHash
 
               try {
                 const protocolHash = await apds.compose(content)
@@ -435,46 +417,9 @@ function renderHome({
                 } catch (err) {
                   console.warn('Could not compute anhash', err)
                 }
-
-                try {
-                  const opened = await apds.open(anmsg)
-                  const contentHash = opened?.substring(13)
-                  if (contentHash) {
-                    const body = await apds.get(contentHash)
-                    if (body) {
-                      derivedBlob = body
-                      derivedBlobHash = contentHash
-                    }
-                  }
-                } catch (err) {
-                  console.warn('Could not derive message body from anmsg', err)
-                }
               } catch (err) {
                 setStatus('Signing failed', true)
                 return
-              }
-
-              const file = fileInput?.files?.[0]
-              if (file) {
-                if (file.size > 2 * 1024 * 1024) {
-                  setStatus('Blob too large (max 2MB)', true)
-                  return
-                }
-                try {
-                  const b64 = await fileToBase64(file)
-                  let blobhash
-                  try {
-                    blobhash = await apds.hash(b64)
-                  } catch (err) {
-                    console.warn('Could not hash blob', err)
-                  }
-                  payload = { ...payload, blob: b64, ...(blobhash ? { blobhash } : {}) }
-                } catch (err) {
-                  setStatus('Failed to read blob', true)
-                  return
-                }
-              } else if (derivedBlob) {
-                payload = { ...payload, blob: derivedBlob, blobhash: derivedBlobHash }
               }
 
               try {
@@ -489,7 +434,6 @@ function renderHome({
                 }
                 setStatus('Saved with rkey ' + data.rkey, false)
                 if (textArea) textArea.value = ''
-                if (fileInput) fileInput.value = ''
               } catch (err) {
                 setStatus(err?.message || 'Publish failed', true)
               }
@@ -506,7 +450,7 @@ function renderHome({
                 .map((item) => {
                   const author = item.author || 'unknown author'
                   const time = item.time || ''
-                  const text = item.text || ''
+                  const bodyHtml = item.bodyHtml || ''
                   const hash = item.hash || ''
                   return (
                     '<div class="feed-item">' +
@@ -514,7 +458,7 @@ function renderHome({
                     '<span class="pill">' + author + '</span>' +
                     '<span class="muted">' + time + '</span>' +
                     '</div>' +
-                    '<div style="margin-top:6px; white-space: pre-wrap;">' + text + '</div>' +
+                    '<div class="feed-body">' + bodyHtml + '</div>' +
                     '<div class="muted" style="font-size:0.85rem; margin-top:6px;">' + hash + '</div>' +
                     '</div>'
                   )
@@ -533,14 +477,21 @@ function renderHome({
                   return
                 }
                 const mapped = await Promise.all(
-                  [...entries]
-                    .reverse()
-                    .map(async (msg) => ({
+                  [...entries].reverse().map(async (msg) => {
+                    let bodyForRender = msg.text || ''
+                    try {
+                      const parsed = await apds.parseYaml(msg.text || '')
+                      bodyForRender = parsed?.body ?? ''
+                    } catch (err) {
+                      // fall back to raw text
+                    }
+                    return {
                       hash: msg.hash,
-                      text: msg.text || '',
+                      bodyHtml: marked.parse(bodyForRender),
                       author: msg.author || '',
                       time: msg.ts ? await apds.human(msg.ts) : '',
-                    })),
+                    }
+                  }),
                 )
                 renderFeedItems(mapped)
               } catch (err) {
