@@ -33,6 +33,16 @@ const sessionConfig = {
 app.use(express.json({ limit: '10mb' }))
 app.use(express.urlencoded({ extended: true, limit: '2mb' }))
 app.use('/apds', express.static('apds'))
+// Keep host consistent during the OAuth loopback flow: the OAuth libraries force
+// redirect_uris to use a loopback IP (127.0.0.1), so nudge any localhost traffic
+// over to that host up front to avoid mid-flow host swapping/cookie issues.
+app.use((req, res, next) => {
+  if (process.env.NODE_ENV !== 'production' && req.hostname === 'localhost') {
+    const target = `http://127.0.0.1:${port}${req.originalUrl}`
+    return res.redirect(302, target)
+  }
+  next()
+})
 
 const run = async () => {
   const client = await createClient()
@@ -52,34 +62,23 @@ const run = async () => {
         const agent = new Agent(oauthSession)
 
         try {
-          const prof = await agent.getProfile({ actor: session.did })
-          profile = prof.data
-          handle = profile.handle ?? ''
-          avatarUrl = profile.avatar ?? ''
-        } catch (e) {
-          console.warn('Could not fetch profile via getProfile, falling back to record:', e)
-        }
-
-        if (!avatarUrl || !handle) {
-          try {
-            const { data } = await agent.com.atproto.repo.getRecord({
-              repo: session.did,
-              collection: 'app.bsky.actor.profile',
-              rkey: 'self',
-            })
-            const rec = data.value
-            profile = { ...rec, ...(profile || {}) }
-            if (rec?.avatar && !avatarUrl) {
-              const serviceUrl = new URL((agent as any).service?.toString() ?? 'https://bsky.social/')
-              const cid = rec.avatar.ref?.toString() ?? ''
-              if (cid) {
-                avatarUrl = new URL(`xrpc/com.atproto.sync.getBlob`, serviceUrl).toString()
-                avatarUrl += `?did=${encodeURIComponent(session.did!)}&cid=${encodeURIComponent(cid)}`
-              }
+          const { data } = await agent.com.atproto.repo.getRecord({
+            repo: session.did,
+            collection: 'app.bsky.actor.profile',
+            rkey: 'self',
+          })
+          const rec = data.value
+          profile = { ...rec, ...(profile || {}) }
+          if (rec?.avatar && !avatarUrl) {
+            const serviceUrl = new URL((agent as any).service?.toString() ?? 'https://bsky.social/')
+            const cid = rec.avatar.ref?.toString() ?? ''
+            if (cid) {
+              avatarUrl = new URL(`xrpc/com.atproto.sync.getBlob`, serviceUrl).toString()
+              avatarUrl += `?did=${encodeURIComponent(session.did!)}&cid=${encodeURIComponent(cid)}`
             }
-          } catch (e) {
-            console.warn('Could not fetch profile record or construct avatar:', e)
           }
+        } catch (e) {
+          console.warn('Could not fetch profile record or construct avatar:', e)
         }
       } catch (err) {
         console.error('Error processing session:', err)
@@ -261,24 +260,61 @@ function renderHome({
     <!DOCTYPE html>
     <html>
       <head>
-        <title>ANProto over ATProto</title>
+        <title>ANonAT</title>
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
         <style>
-          :root { --bg:#f7f7f8; --card:#fff; --border:#e3e3e6; --text:#111; --muted:#666; --accent:#111; }
+          :root {
+            --bg:#f7f7f8;
+            --card:#fff;
+            --border:#e3e3e6;
+            --text:#111;
+            --muted:#666;
+            --accent:#111;
+            --surface-soft:#f5f5f7;
+            --avatar-bg:#ddd;
+            --pill-bg:#f0f0f2;
+            --btn-primary-bg: linear-gradient(180deg, #2a2a2f, #111114);
+            --btn-primary-color:#fff;
+            --btn-secondary-bg: linear-gradient(180deg, #ffffff, #f2f2f2);
+            --btn-secondary-color:#111;
+            --btn-border:#b7b7bb;
+            --input-bg:#fff;
+            --textarea-bg:#fff;
+          }
+          @media (prefers-color-scheme: dark) {
+            :root {
+              --bg:#1a1a1b;
+              --card:#202023;
+              --border:#353539;
+              --text:#f0f0f2;
+              --muted:#b1b1b7;
+              --accent:#f0f0f2;
+              --surface-soft:#2a2a2d;
+              --input-bg:#2f2f33;
+              --textarea-bg:#2f2f33;
+              --avatar-bg:#3a3a3f;
+              --pill-bg:#242427;
+              /* Swap button treatments in dark mode */
+              --btn-primary-bg: linear-gradient(180deg, #f2f2f2, #dadada);
+              --btn-primary-color:#111;
+              --btn-secondary-bg: linear-gradient(180deg, #1c1c1f, #0f0f12);
+              --btn-secondary-color:#f5f5f5;
+              --btn-border:#4c4c50;
+            }
+          }
           * { box-sizing: border-box; }
           body { font-family: "Inter", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 0; }
           header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); background: var(--card); position: sticky; top: 0; }
           .brand { font-weight: 700; letter-spacing: -0.01em; }
           .auth { display: flex; align-items: center; gap: 12px; }
           .login-form { display: flex; align-items: center; gap: 8px; }
-          .login-form input { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; min-width: 200px; font-size: 1rem; }
-          .btn { cursor: pointer; border: 1px solid #b7b7bb; background: linear-gradient(180deg, #2a2a2f, #111114); color: #fff; border-radius: 10px; padding: 8px 12px; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -2px 0 rgba(0,0,0,0.35), inset 0 10px 20px rgba(255,255,255,0.04); }
-          .btn.secondary { background: linear-gradient(180deg, #ffffff, #f2f2f2); color: var(--text); box-shadow: inset 0 1px 0 rgba(255,255,255,0.7), inset 0 -1px 0 rgba(0,0,0,0.08); }
-          .btn.sm { padding: 6px 10px; font-size: 1rem; }
-          .user-chip { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--border); border-radius: 999px; padding: 6px 10px; }
-          .avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); background: #ddd; }
+          .login-form input { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; min-width: 200px; font-size: 1rem; background: var(--input-bg, var(--card)); color: var(--text); }
+          .btn { cursor: pointer; border: 1px solid var(--btn-border); background: var(--btn-primary-bg); color: var(--btn-primary-color); border-radius: 10px; padding: 6px 10px; font-weight: 600; font-size: 0.95rem; }
+          .btn.secondary { background: var(--btn-secondary-bg); color: var(--btn-secondary-color); }
+          .user-chip { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 6px 10px; }
+          .avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); background: var(--avatar-bg); }
           .avatar.interactive { cursor: pointer; box-shadow: 0 0 0 0 transparent; transition: box-shadow 120ms ease, transform 120ms ease; }
           .avatar.interactive:hover { box-shadow: 0 0 0 3px rgba(0,0,0,0.05); transform: translateY(-1px); }
           .avatar.profile { width: 72px; height: 72px; }
@@ -289,31 +325,37 @@ function renderHome({
           .profile-name { font-weight: 700; font-size: 1rem; }
           .name-block { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
           .name-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-          .name-form input { flex: 1 1 180px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 1rem; }
-          .pubkey-pill { background: #f0f0f2; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 1rem; width: fit-content; }
-          .composer textarea { width: 100%; min-height: 140px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 1rem; }
+          .name-form input { flex: 1 1 180px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 1rem; background: var(--input-bg, var(--card)); color: var(--text); }
+          .pubkey-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+          .pubkey-pill { background: var(--pill-bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 0.8rem; width: fit-content; font-family: "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace; }
+          .composer textarea { width: 100%; min-height: 140px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 1rem; background: var(--textarea-bg, var(--card)); color: var(--text); }
           .composer .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
           .status { margin-top: 8px; font-size: 0.92rem; color: var(--muted); }
+          .status-bar { margin-top: 0; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
           .muted { color: var(--muted); }
           .feed { padding: 0; }
           .feed-list { display: flex; flex-direction: column; gap: 12px; }
-          .feed-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px 12px 8px; background: #fff; display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: flex-start; }
+          .feed-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px 12px 8px; background: var(--card); display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: flex-start; }
           .feed-head { display: flex; justify-content: space-between; align-items: center; font-size: 1rem; color: var(--muted); }
-          .feed-identity { display: flex; align-items: center; gap: 8px; }
+          .feed-identity { display: flex; align-items: center; gap: 8px; color: var(--text); }
           .feed-avatar .avatar { width: 40px; height: 40px; }
           .feed-main { min-width: 0; }
-          .pill { background: #f0f0f2; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 1rem; }
+          .pill { background: var(--pill-bg); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 1rem; }
           .key-hint { font-size: 0.85rem; color: var(--muted); margin-right: 8px; }
           .logout { margin-left: 8px; }
           .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
           .feed-body { margin-top: 6px; line-height: 1.5; }
-          .feed-body pre { background: #f5f5f7; padding: 8px; border-radius: 8px; overflow-x: auto; }
+          .feed-body pre { background: var(--surface-soft); padding: 8px; border-radius: 8px; overflow-x: auto; }
           .feed-body blockquote { border-left: 3px solid var(--border); margin: 8px 0; padding-left: 10px; color: var(--muted); }
+          .key-hint { font-family: "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace; }
         </style>
       </head>
       <body>
         <header>
-          <div class="brand">ANProto over ATProto</div>
+          <div style="display:flex; align-items:center; gap:12px; min-width:0;">
+            <a class="brand" href="/" style="color:inherit; text-decoration:none;">ANonAT</a>
+            <div class="status status-bar" id="conn-log">Ready.</div>
+          </div>
           <div class="auth">
             ${
               loggedIn
@@ -326,7 +368,6 @@ function renderHome({
                   }
                   <div>
                     <div style="font-weight:600">${displayHandle}</div>
-                    <div style="font-size:0.85rem" class="muted">${did}</div>
                   </div>
                   <form class="logout" action="/logout" method="POST">
                     <button class="btn secondary" type="submit">Logout</button>
@@ -347,27 +388,38 @@ function renderHome({
             <form id="composer-form">
               <div class="profile-row" style="margin-bottom:12px;">
                 <div id="profile-avatar-wrapper">
-                  <div class="avatar profile" style="background:#ddd;"></div>
+                  <div class="avatar profile" style="background:var(--avatar-bg);"></div>
                 </div>
                 <div class="profile-meta">
                   <div class="name-block">
                     <div id="profile-name-display" class="profile-name">Anonymous</div>
                     <div class="name-form">
                       <input id="name-input" type="text" placeholder="Name yourself" />
-                      <button class="btn sm" type="button" id="name-save">Save</button>
+                      <button class="btn" type="button" id="name-save">Save</button>
                     </div>
                   </div>
-                  <div class="pubkey-pill" id="pubkey-display">Loading key...</div>
+                  <div class="pubkey-row">
+                    <div class="pubkey-pill" id="pubkey-display">Loading key...</div>
+                    <button class="btn secondary" type="button" id="regen-key">New keypair</button>
+                  </div>
                 </div>
               </div>
               <input type="file" id="avatar-input" accept="image/*" style="display:none;" />
               <textarea id="composer-text" name="anmsg" placeholder="What are you doing in this world?"></textarea>
               <div class="actions">
-                <button class="btn" type="submit">${loggedIn ? 'Sign & Publish' : 'Sign (login to publish)'}</button>
-                <button class="btn secondary" type="button" id="regen-key">New keypair</button>
+                <button class="btn" type="submit">${loggedIn ? 'Publish' : 'Sign (login to publish)'}</button>
               </div>
-              <div class="status" id="composer-status"></div>
             </form>
+          </section>
+
+          <section class="card" id="connections-card">
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
+              <div class="pill">wss://pub.wiredove.net/</div>
+              <div id="conn-status" class="muted" style="display:flex; align-items:center; gap:6px;">
+                <span id="conn-dot" style="width:10px; height:10px; border-radius:50%; background:#c23;"></span>
+              </div>
+              <button class="btn secondary" type="button" id="conn-toggle">Connect</button>
+            </div>
           </section>
 
           <section class="feed">
@@ -383,7 +435,6 @@ function renderHome({
 
           (async () => {
             const form = document.getElementById('composer-form')
-            const statusEl = document.getElementById('composer-status')
             const textArea = document.getElementById('composer-text')
             const pubkeyEl = document.getElementById('pubkey-display')
             const regenBtn = document.getElementById('regen-key')
@@ -393,12 +444,89 @@ function renderHome({
             const nameInput = document.getElementById('name-input')
             const nameSave = document.getElementById('name-save')
             const nameDisplay = document.getElementById('profile-name-display')
+            let latestEntries = []
+            const connStatus = document.getElementById('conn-status')
+            const connDot = document.getElementById('conn-dot')
+            const connLog = document.getElementById('conn-log')
+            const connToggle = document.getElementById('conn-toggle')
+            let ws = null
+            const PUB_URL = 'wss://pub.wiredove.net/'
 
-            const setStatus = (text, isError) => {
-              if (!statusEl) return
-              statusEl.textContent = text
-              statusEl.style.color = isError ? 'crimson' : 'inherit'
+            const logEvent = (text, isError) => {
+              if (!connLog) return
+              connLog.textContent = text
+              connLog.style.color = isError ? 'crimson' : 'inherit'
             }
+
+            const setConnState = (state) => {
+              if (connDot) {
+                const colors = { connected: '#2d8cf0', connecting: '#f0a22d', disconnected: '#c23', error: '#c23' }
+                connDot.style.background = colors[state] || '#c23'
+              }
+              if (connToggle) {
+                const label = state === 'connected' ? 'Disconnect' : 'Connect'
+                connToggle.textContent = label
+              }
+            }
+
+            const isWsOpen = (sock) => sock && sock.readyState === WebSocket.OPEN
+
+            const disconnectPub = (reason) => {
+              if (ws) {
+                try {
+                  ws.close()
+                } catch (err) {
+                  // ignore
+                }
+              }
+              ws = null
+              setConnState('disconnected')
+              if (reason) logEvent(reason, false)
+            }
+
+            const connectPub = () => {
+              if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) {
+                logEvent('Already connecting/connected', false)
+                return
+              }
+              try {
+                ws = new WebSocket(PUB_URL)
+              } catch (err) {
+                logEvent('WebSocket error: ' + err, true)
+                setConnState('error')
+                return
+              }
+              setConnState('connecting')
+              logEvent('Connecting to pub…', false)
+
+              ws.addEventListener('open', () => {
+                setConnState('connected')
+                logEvent('Connected to pub', false)
+              })
+
+              ws.addEventListener('message', (ev) => {
+                logEvent('Received message from pub', false)
+                // TODO: handle pub protocol here (parse ev.data)
+              })
+
+              ws.addEventListener('close', () => {
+                disconnectPub('Disconnected from pub')
+              })
+
+              ws.addEventListener('error', (err) => {
+                console.warn('WS error', err)
+                setConnState('error')
+                logEvent('Connection error', true)
+              })
+            }
+
+            connToggle?.addEventListener('click', () => {
+              if (isWsOpen(ws) || (ws && ws.readyState === WebSocket.CONNECTING)) {
+                disconnectPub('Disconnecting…')
+              } else {
+                connectPub()
+              }
+            })
 
             const ensureKeypair = async () => {
               let pub = await apds.pubkey()
@@ -449,7 +577,7 @@ function renderHome({
                 }
               } catch (err) {
                 console.warn('Failed to init profile', err)
-                setStatus('Could not load local profile', true)
+                logEvent('Could not load local profile', true)
               }
             }
 
@@ -457,12 +585,12 @@ function renderHome({
               const file = e.target?.files?.[0]
               if (!file) return
               if (!file.type.startsWith('image/')) {
-                setStatus('Please choose an image file', true)
+                logEvent('Please choose an image file', true)
                 return
               }
               const maxBytes = 6 * 1024 * 1024
               if (file.size > maxBytes) {
-                setStatus('Image too large (max 6MB)', true)
+                logEvent('Image too large (max 6MB)', true)
                 return
               }
 
@@ -473,7 +601,7 @@ function renderHome({
                 const canvas = document.createElement('canvas')
                 const ctx = canvas.getContext('2d')
                 if (!ctx) {
-                  setStatus('Canvas unsupported', true)
+                  logEvent('Canvas unsupported', true)
                   return
                 }
                 const img = new Image()
@@ -507,10 +635,10 @@ function renderHome({
                     }
                     const hash = await apds.make(dataUrl)
                     await apds.put('image', hash)
-                    setStatus('Avatar updated', false)
+                    logEvent('Avatar updated', false)
                   } catch (err) {
                     console.warn('Avatar upload failed', err)
-                    setStatus('Avatar upload failed', true)
+                    logEvent('Avatar upload failed', true)
                   }
                 }
                 img.src = result
@@ -521,7 +649,7 @@ function renderHome({
             nameSave?.addEventListener('click', async () => {
               const val = (nameInput?.value || '').trim()
               if (!val) {
-                setStatus('Enter a name first', true)
+                logEvent('Enter a name first', true)
                 return
               }
               try {
@@ -531,10 +659,10 @@ function renderHome({
                   nameInput.value = ''
                   nameInput.placeholder = val
                 }
-                setStatus('Name saved', false)
+                logEvent('Name saved', false)
               } catch (err) {
                 console.warn('Name save failed', err)
-                setStatus('Could not save name', true)
+                logEvent('Could not save name', true)
               }
             })
 
@@ -544,15 +672,15 @@ function renderHome({
               const kp = await apds.generate()
               await apds.put('keypair', kp)
               await renderPubkey()
-              setStatus('New keypair generated', false)
+              logEvent('New keypair generated', false)
             })
 
             form?.addEventListener('submit', async (e) => {
               e.preventDefault()
-              setStatus('Signing and publishing...', false)
+              logEvent('Signing and publishing...', false)
               const content = (textArea?.value || '').trim()
               if (!content) {
-                setStatus('Message is required', true)
+                logEvent('Message is required', true)
                 return
               }
 
@@ -562,7 +690,7 @@ function renderHome({
                 const protocolHash = await apds.compose(content)
                 const anmsg = await apds.get(protocolHash)
                 if (!anmsg) {
-                  setStatus('Could not load signed message', true)
+                  logEvent('Could not load signed message', true)
                   return
                 }
                 payload.anmsg = anmsg
@@ -573,7 +701,7 @@ function renderHome({
                   console.warn('Could not compute anhash', err)
                 }
               } catch (err) {
-                setStatus('Signing failed', true)
+                logEvent('Signing failed', true)
                 return
               }
 
@@ -587,12 +715,12 @@ function renderHome({
                 if (!res.ok) {
                   throw new Error(data?.error || 'Publish failed')
                 }
-                setStatus('Saved with rkey ' + data.rkey, false)
+                logEvent('Saved with rkey ' + data.rkey, false)
                 if (textArea) textArea.value = ''
               } catch (err) {
-                setStatus(err?.message || 'Publish failed', true)
+                logEvent(err?.message || 'Publish failed', true)
               }
-              await refreshFeed()
+              await renderRoute()
             })
 
             const renderFeedItems = (items) => {
@@ -608,8 +736,9 @@ function renderHome({
                   const avatarUrl = item.avatarUrl || ''
                   const time = item.time || ''
                   const bodyHtml = item.bodyHtml || ''
-                  const hash = item.hash || ''
+                  const hashLink = item.hashLink || ''
                   const keyHint = item.keyHint || ''
+                  const profileLink = item.author ? '#' + encodeURIComponent(item.author) : ''
                   return (
                     '<div class="feed-item">' +
                     '<div class="feed-avatar">' +
@@ -618,12 +747,14 @@ function renderHome({
                     '<div class="feed-main">' +
                       '<div class="feed-head">' +
                         '<div class="feed-identity">' +
-                          '<div style="font-weight:600; color:#111;">' + displayName + '</div>' +
+                          (profileLink
+                            ? '<a href="' + profileLink + '" style="font-weight:600; color:var(--text); text-decoration:none;">' + displayName + '</a>'
+                            : '<div style="font-weight:600; color:var(--text);">' + displayName + '</div>') +
                         '</div>' +
                         '<div style="display:flex; align-items:center; gap:6px;">' +
                           (keyHint ? '<span class="key-hint">' + keyHint + '</span>' : '') +
-                          (hash
-                            ? '<a class="muted" href="' + hash + '" style="text-decoration:none; font-size:0.9rem;">' + time + '</a>'
+                          (hashLink
+                            ? '<a class="muted" href="' + hashLink + '" style="text-decoration:none; font-size:0.9rem;">' + time + '</a>'
                             : '<span class="muted">' + time + '</span>') +
                         '</div>' +
                       '</div>' +
@@ -636,59 +767,75 @@ function renderHome({
               feedList.innerHTML = html
             }
 
-            async function refreshFeed() {
+            const routeFromHash = () => {
+              const raw = window.location.hash.replace(/^#/, '').trim()
+              if (!raw) return { id: '' }
+              return { id: decodeURIComponent(raw) }
+            }
+
+            const loadEntries = async () => {
+              const entries = (await apds.query()) || []
+              latestEntries = entries
+              return entries
+            }
+
+            const mapEntry = async (msg) => {
+              let bodyForRender = msg.text || ''
+              let displayName = msg.author || ''
+              let avatarUrl = ''
+              try {
+                const parsed = await apds.parseYaml(msg.text || '')
+                bodyForRender = parsed?.body ?? ''
+                if (parsed?.name && typeof parsed.name === 'string') {
+                  displayName = parsed.name
+                }
+                if (parsed?.image && typeof parsed.image === 'string') {
+                  try {
+                    const maybeDataUrl =
+                      parsed.image.startsWith('data:') || parsed.image.startsWith('http')
+                        ? parsed.image
+                        : await apds.get(parsed.image)
+                    avatarUrl = maybeDataUrl || ''
+                  } catch (err) {
+                    console.warn('Could not load image from yaml', err)
+                  }
+                }
+              } catch (err) {
+                // fall back to raw text
+              }
+              if ((!displayName || displayName === msg.author) && msg.author) {
+                displayName = msg.author.slice(0, 10)
+              }
+              if (!avatarUrl) {
+                try {
+                  const avatarEl = await apds.visual(msg.author || '')
+                  avatarUrl = avatarEl?.src || ''
+                } catch (err) {
+                  // keep empty
+                }
+              }
+              return {
+                hash: msg.hash,
+                hashLink: msg.hash ? '#' + encodeURIComponent(msg.hash) : '',
+                bodyHtml: marked.parse(bodyForRender),
+                author: msg.author || '',
+                displayName,
+                avatarUrl,
+                keyHint: msg.author ? msg.author.slice(0, 5) : '',
+                time: msg.ts ? await apds.human(msg.ts) : '',
+              }
+            }
+
+            async function renderFeedView(entriesMaybe) {
               if (!feedList) return
               feedList.innerHTML = '<div class="muted">Loading feed...</div>'
               try {
-                const entries = (await apds.query()) || []
+                const entries = entriesMaybe || (await loadEntries())
                 if (!entries.length) {
                   renderFeedItems([])
                   return
                 }
-                const mapped = await Promise.all(
-                  [...entries].reverse().map(async (msg) => {
-                    let bodyForRender = msg.text || ''
-                    let displayName = msg.author || ''
-                    let avatarUrl = ''
-                    try {
-                      const parsed = await apds.parseYaml(msg.text || '')
-                      bodyForRender = parsed?.body ?? ''
-                      if (parsed?.name && typeof parsed.name === 'string') {
-                        displayName = parsed.name
-                      }
-                      if (parsed?.image && typeof parsed.image === 'string') {
-                        try {
-                          const maybeDataUrl =
-                            parsed.image.startsWith('data:') || parsed.image.startsWith('http')
-                              ? parsed.image
-                              : await apds.get(parsed.image)
-                          avatarUrl = maybeDataUrl || ''
-                        } catch (err) {
-                          console.warn('Could not load image from yaml', err)
-                        }
-                      }
-                    } catch (err) {
-                      // fall back to raw text
-                    }
-                    if (!avatarUrl) {
-                      try {
-                        const avatarEl = await apds.visual(msg.author || '')
-                        avatarUrl = avatarEl?.src || ''
-                      } catch (err) {
-                        // keep empty
-                      }
-                    }
-                    return {
-                      hash: msg.hash,
-                      bodyHtml: marked.parse(bodyForRender),
-                      author: msg.author || '',
-                      displayName,
-                      avatarUrl,
-                      keyHint: msg.author ? msg.author.slice(0, 5) : '',
-                      time: msg.ts ? await apds.human(msg.ts) : '',
-                    }
-                  }),
-                )
+                const mapped = await Promise.all([...entries].reverse().map(mapEntry))
                 renderFeedItems(mapped)
               } catch (err) {
                 console.warn('Failed to render feed', err)
@@ -696,8 +843,70 @@ function renderHome({
               }
             }
 
-            await refreshFeed()
-            setInterval(refreshFeed, 20000)
+            async function renderProfileView(author, entriesMaybe) {
+              if (!feedList) return
+              feedList.innerHTML = '<div class="muted">Loading profile...</div>'
+              try {
+                const entries = entriesMaybe || (latestEntries.length ? latestEntries : await loadEntries())
+                const filtered = entries.filter((e) => e.author === author)
+                if (!filtered.length) {
+                  feedList.innerHTML = '<div class="muted">No posts for this profile.</div>'
+                  return
+                }
+                const mapped = await Promise.all([...filtered].reverse().map(mapEntry))
+                renderFeedItems(mapped)
+              } catch (err) {
+                console.warn('Failed to render profile', err)
+                feedList.innerHTML = '<div class="muted">Could not load profile.</div>'
+              }
+            }
+
+            async function renderPostView(targetHash, entriesMaybe) {
+              if (!feedList) return
+              feedList.innerHTML = '<div class="muted">Loading post...</div>'
+              try {
+                const entries = entriesMaybe || (latestEntries.length ? latestEntries : await loadEntries())
+                const found = entries.find((e) => e.hash === targetHash)
+                if (!found) {
+                  feedList.innerHTML = '<div class="muted">Post not found.</div>'
+                  return
+                }
+                const mapped = await mapEntry(found)
+                renderFeedItems([mapped])
+              } catch (err) {
+                console.warn('Failed to render post', err)
+                feedList.innerHTML = '<div class="muted">Could not load post.</div>'
+              }
+            }
+
+            async function renderRoute() {
+              const route = routeFromHash()
+              const entries = latestEntries.length ? latestEntries : await loadEntries()
+              if (!route.id) {
+                await renderFeedView(entries)
+                return
+              }
+              const foundHash = entries.find((e) => e.hash === route.id)
+              if (foundHash) {
+                await renderPostView(route.id, entries)
+                return
+              }
+              const authorMatches = entries.filter((e) => e.author === route.id)
+              if (authorMatches.length) {
+                await renderProfileView(route.id, entries)
+                return
+              }
+              feedList.innerHTML = '<div class="muted">Nothing found for this route.</div>'
+            }
+
+            window.addEventListener('hashchange', renderRoute)
+            await renderRoute()
+            setInterval(async () => {
+              const route = routeFromHash()
+              if (!route.id) {
+                await renderFeedView()
+              }
+            }, 20000)
           })()
         </script>
       </body>
