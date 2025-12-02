@@ -262,6 +262,9 @@ function renderHome({
     <html>
       <head>
         <title>ANProto over ATProto</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
         <style>
           :root { --bg:#f7f7f8; --card:#fff; --border:#e3e3e6; --text:#111; --muted:#666; --accent:#111; }
           * { box-sizing: border-box; }
@@ -270,21 +273,37 @@ function renderHome({
           .brand { font-weight: 700; letter-spacing: -0.01em; }
           .auth { display: flex; align-items: center; gap: 12px; }
           .login-form { display: flex; align-items: center; gap: 8px; }
-          .login-form input { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; min-width: 200px; }
-          .btn { cursor: pointer; border: 1px solid var(--border); background: var(--text); color: #fff; border-radius: 10px; padding: 8px 12px; font-weight: 600; }
-          .btn.secondary { background: #fff; color: var(--text); }
+          .login-form input { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; min-width: 200px; font-size: 1rem; }
+          .btn { cursor: pointer; border: 1px solid #b7b7bb; background: linear-gradient(180deg, #2a2a2f, #111114); color: #fff; border-radius: 10px; padding: 8px 12px; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -2px 0 rgba(0,0,0,0.35), inset 0 10px 20px rgba(255,255,255,0.04); }
+          .btn.secondary { background: linear-gradient(180deg, #ffffff, #f2f2f2); color: var(--text); box-shadow: inset 0 1px 0 rgba(255,255,255,0.7), inset 0 -1px 0 rgba(0,0,0,0.08); }
+          .btn.sm { padding: 6px 10px; font-size: 1rem; }
           .user-chip { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--border); border-radius: 999px; padding: 6px 10px; }
           .avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; border: 1px solid var(--border); background: #ddd; }
-          main { max-width: 960px; margin: 0 auto; padding: 24px 18px 40px; display: grid; gap: 20px; }
+          .avatar.interactive { cursor: pointer; box-shadow: 0 0 0 0 transparent; transition: box-shadow 120ms ease, transform 120ms ease; }
+          .avatar.interactive:hover { box-shadow: 0 0 0 3px rgba(0,0,0,0.05); transform: translateY(-1px); }
+          .avatar.profile { width: 72px; height: 72px; }
+          main { max-width: 1100px; margin: 0 auto; padding: 24px 18px 40px; display: grid; gap: 20px; grid-template-columns: 1fr; }
           .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+          .profile-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+          .profile-meta { display: flex; flex-direction: column; gap: 8px; min-width: 240px; }
+          .profile-name { font-weight: 700; font-size: 1rem; }
+          .name-block { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+          .name-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+          .name-form input { flex: 1 1 180px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 1rem; }
+          .pubkey-pill { background: #f0f0f2; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 1rem; width: fit-content; }
           .composer textarea { width: 100%; min-height: 140px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 1rem; }
           .composer .actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
           .status { margin-top: 8px; font-size: 0.92rem; color: var(--muted); }
           .muted { color: var(--muted); }
+          .feed { padding: 0; }
           .feed-list { display: flex; flex-direction: column; gap: 12px; }
-          .feed-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: #fff; }
-          .feed-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem; color: var(--muted); }
-          .pill { background: #f0f0f2; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 0.85rem; }
+          .feed-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px 12px 8px; background: #fff; display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: flex-start; }
+          .feed-head { display: flex; justify-content: space-between; align-items: center; font-size: 1rem; color: var(--muted); }
+          .feed-identity { display: flex; align-items: center; gap: 8px; }
+          .feed-avatar .avatar { width: 40px; height: 40px; }
+          .feed-main { min-width: 0; }
+          .pill { background: #f0f0f2; border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 1rem; }
+          .key-hint { font-size: 0.85rem; color: var(--muted); margin-right: 8px; }
           .logout { margin-left: 8px; }
           .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
           .feed-body { margin-top: 6px; line-height: 1.5; }
@@ -326,21 +345,32 @@ function renderHome({
         <main>
           <section class="card composer">
             <form id="composer-form">
+              <div class="profile-row" style="margin-bottom:12px;">
+                <div id="profile-avatar-wrapper">
+                  <div class="avatar profile" style="background:#ddd;"></div>
+                </div>
+                <div class="profile-meta">
+                  <div class="name-block">
+                    <div id="profile-name-display" class="profile-name">Anonymous</div>
+                    <div class="name-form">
+                      <input id="name-input" type="text" placeholder="Name yourself" />
+                      <button class="btn sm" type="button" id="name-save">Save</button>
+                    </div>
+                  </div>
+                  <div class="pubkey-pill" id="pubkey-display">Loading key...</div>
+                </div>
+              </div>
+              <input type="file" id="avatar-input" accept="image/*" style="display:none;" />
               <textarea id="composer-text" name="anmsg" placeholder="What are you doing in this world?"></textarea>
               <div class="actions">
                 <button class="btn" type="submit">${loggedIn ? 'Sign & Publish' : 'Sign (login to publish)'}</button>
                 <button class="btn secondary" type="button" id="regen-key">New keypair</button>
-                <div id="pubkey-display" class="muted" style="font-size:0.9rem;">Loading key...</div>
               </div>
               <div class="status" id="composer-status"></div>
             </form>
           </section>
 
-          <section class="card feed">
-            <div class="feed-head">
-              <h3 style="margin:0;">Feed</h3>
-              <span class="pill">Local APDS</span>
-            </div>
+          <section class="feed">
             <div id="feed-list" class="feed-list">
               <div class="muted">Loading feed...</div>
             </div>
@@ -358,6 +388,11 @@ function renderHome({
             const pubkeyEl = document.getElementById('pubkey-display')
             const regenBtn = document.getElementById('regen-key')
             const feedList = document.getElementById('feed-list')
+            const profileAvatarWrapper = document.getElementById('profile-avatar-wrapper')
+            const avatarInput = document.getElementById('avatar-input')
+            const nameInput = document.getElementById('name-input')
+            const nameSave = document.getElementById('name-save')
+            const nameDisplay = document.getElementById('profile-name-display')
 
             const setStatus = (text, isError) => {
               if (!statusEl) return
@@ -384,6 +419,126 @@ function renderHome({
             await apds.start('anproto-ui')
             await ensureKeypair()
             await renderPubkey()
+
+            const initProfile = async () => {
+              try {
+                const pub = await apds.pubkey()
+                const avatarEl = await apds.visual(pub)
+                avatarEl.classList.add('avatar', 'profile', 'interactive')
+                avatarEl.alt = 'avatar'
+                avatarEl.addEventListener('click', () => avatarInput?.click())
+
+                const existingImage = await apds.get('image')
+                if (existingImage) {
+                  try {
+                    avatarEl.src = await apds.get(existingImage)
+                  } catch (err) {
+                    console.warn('Could not load stored avatar', err)
+                  }
+                }
+
+                if (profileAvatarWrapper) {
+                  profileAvatarWrapper.innerHTML = ''
+                  profileAvatarWrapper.appendChild(avatarEl)
+                }
+
+                const savedName = await apds.get('name')
+                if (typeof savedName === 'string' && savedName.trim()) {
+                  if (nameDisplay) nameDisplay.textContent = savedName
+                  if (nameInput) nameInput.placeholder = savedName
+                }
+              } catch (err) {
+                console.warn('Failed to init profile', err)
+                setStatus('Could not load local profile', true)
+              }
+            }
+
+            avatarInput?.addEventListener('change', (e) => {
+              const file = e.target?.files?.[0]
+              if (!file) return
+              if (!file.type.startsWith('image/')) {
+                setStatus('Please choose an image file', true)
+                return
+              }
+              const maxBytes = 6 * 1024 * 1024
+              if (file.size > maxBytes) {
+                setStatus('Image too large (max 6MB)', true)
+                return
+              }
+
+              const reader = new FileReader()
+              reader.onload = (ev) => {
+                const result = ev.target?.result
+                if (!result) return
+                const canvas = document.createElement('canvas')
+                const ctx = canvas.getContext('2d')
+                if (!ctx) {
+                  setStatus('Canvas unsupported', true)
+                  return
+                }
+                const img = new Image()
+                img.onload = async () => {
+                  try {
+                    const size = 256
+                    let dataUrl
+                    if (img.width > size || img.height > size) {
+                      const { width, height } = img
+                      let cropWidth
+                      let cropHeight
+                      if (width > height) {
+                        cropWidth = size
+                        cropHeight = cropWidth * (height / width)
+                      } else {
+                        cropHeight = size
+                        cropWidth = cropHeight * (width / height)
+                      }
+                      canvas.width = cropWidth
+                      canvas.height = cropHeight
+                      ctx.drawImage(img, 0, 0, width, height, 0, 0, cropWidth, cropHeight)
+                      dataUrl = canvas.toDataURL()
+                    } else {
+                      canvas.width = img.width
+                      canvas.height = img.height
+                      ctx.drawImage(img, 0, 0)
+                      dataUrl = canvas.toDataURL()
+                    }
+                    if (profileAvatarWrapper?.firstChild && profileAvatarWrapper.firstChild instanceof HTMLImageElement) {
+                      profileAvatarWrapper.firstChild.src = dataUrl
+                    }
+                    const hash = await apds.make(dataUrl)
+                    await apds.put('image', hash)
+                    setStatus('Avatar updated', false)
+                  } catch (err) {
+                    console.warn('Avatar upload failed', err)
+                    setStatus('Avatar upload failed', true)
+                  }
+                }
+                img.src = result
+              }
+              reader.readAsDataURL(file)
+            })
+
+            nameSave?.addEventListener('click', async () => {
+              const val = (nameInput?.value || '').trim()
+              if (!val) {
+                setStatus('Enter a name first', true)
+                return
+              }
+              try {
+                await apds.put('name', val)
+                if (nameDisplay) nameDisplay.textContent = val
+                if (nameInput) {
+                  nameInput.value = ''
+                  nameInput.placeholder = val
+                }
+                setStatus('Name saved', false)
+              } catch (err) {
+                console.warn('Name save failed', err)
+                setStatus('Could not save name', true)
+              }
+            })
+
+            await initProfile()
 
             regenBtn?.addEventListener('click', async () => {
               const kp = await apds.generate()
@@ -449,17 +604,31 @@ function renderHome({
               const html = items
                 .map((item) => {
                   const author = item.author || 'unknown author'
+                  const displayName = item.displayName || author
+                  const avatarUrl = item.avatarUrl || ''
                   const time = item.time || ''
                   const bodyHtml = item.bodyHtml || ''
                   const hash = item.hash || ''
+                  const keyHint = item.keyHint || ''
                   return (
                     '<div class="feed-item">' +
-                    '<div class="feed-head">' +
-                    '<span class="pill">' + author + '</span>' +
-                    '<span class="muted">' + time + '</span>' +
+                    '<div class="feed-avatar">' +
+                    (avatarUrl ? '<img class="avatar" src="' + avatarUrl + '" alt="avatar">' : '<div class="avatar"></div>') +
                     '</div>' +
+                    '<div class="feed-main">' +
+                      '<div class="feed-head">' +
+                        '<div class="feed-identity">' +
+                          '<div style="font-weight:600; color:#111;">' + displayName + '</div>' +
+                        '</div>' +
+                        '<div style="display:flex; align-items:center; gap:6px;">' +
+                          (keyHint ? '<span class="key-hint">' + keyHint + '</span>' : '') +
+                          (hash
+                            ? '<a class="muted" href="' + hash + '" style="text-decoration:none; font-size:0.9rem;">' + time + '</a>'
+                            : '<span class="muted">' + time + '</span>') +
+                        '</div>' +
+                      '</div>' +
                     '<div class="feed-body">' + bodyHtml + '</div>' +
-                    '<div class="muted" style="font-size:0.85rem; margin-top:6px;">' + hash + '</div>' +
+                    '</div>' +
                     '</div>'
                   )
                 })
@@ -479,16 +648,43 @@ function renderHome({
                 const mapped = await Promise.all(
                   [...entries].reverse().map(async (msg) => {
                     let bodyForRender = msg.text || ''
+                    let displayName = msg.author || ''
+                    let avatarUrl = ''
                     try {
                       const parsed = await apds.parseYaml(msg.text || '')
                       bodyForRender = parsed?.body ?? ''
+                      if (parsed?.name && typeof parsed.name === 'string') {
+                        displayName = parsed.name
+                      }
+                      if (parsed?.image && typeof parsed.image === 'string') {
+                        try {
+                          const maybeDataUrl =
+                            parsed.image.startsWith('data:') || parsed.image.startsWith('http')
+                              ? parsed.image
+                              : await apds.get(parsed.image)
+                          avatarUrl = maybeDataUrl || ''
+                        } catch (err) {
+                          console.warn('Could not load image from yaml', err)
+                        }
+                      }
                     } catch (err) {
                       // fall back to raw text
+                    }
+                    if (!avatarUrl) {
+                      try {
+                        const avatarEl = await apds.visual(msg.author || '')
+                        avatarUrl = avatarEl?.src || ''
+                      } catch (err) {
+                        // keep empty
+                      }
                     }
                     return {
                       hash: msg.hash,
                       bodyHtml: marked.parse(bodyForRender),
                       author: msg.author || '',
+                      displayName,
+                      avatarUrl,
+                      keyHint: msg.author ? msg.author.slice(0, 5) : '',
                       time: msg.ts ? await apds.human(msg.ts) : '',
                     }
                   }),
