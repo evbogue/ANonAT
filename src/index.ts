@@ -30,6 +30,21 @@ const sessionConfig = {
   },
 }
 
+const clearSessionCookie = (res: express.Response) => {
+  // Explicitly expire the session cookie to avoid stale cross-app sessions.
+  const parts = [
+    `${sessionConfig.cookieName}=`,
+    'Path=/',
+    'Max-Age=0',
+    'HttpOnly',
+    'SameSite=Lax',
+  ]
+  if (sessionConfig.cookieOptions.secure) {
+    parts.push('Secure')
+  }
+  res.setHeader('Set-Cookie', parts.join('; '))
+}
+
 app.use(express.json({ limit: '10mb' }))
 app.use(express.urlencoded({ extended: true, limit: '2mb' }))
 // Keep host consistent during the OAuth loopback flow: the OAuth libraries force
@@ -145,6 +160,7 @@ app.post('/login', async (req, res) => {
   app.post('/logout', async (req, res) => {
     const session = await getIronSession(req, res, sessionConfig)
     session.destroy()
+    clearSessionCookie(res)
     res.redirect('/')
   })
 
